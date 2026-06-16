@@ -1,0 +1,1015 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>项目风险驾驶舱 - Project Risk Cockpit</title>
+    <style>
+        /* --- 0. Global Variables & Reset --- */
+        :root {
+            --bg-deep: #0B0E14;
+            --bg-panel: #111827;
+            --bg-card: #1E293B;
+            --bg-input: #2A3A5C;
+            
+            --signal-green: #00FF88;
+            --signal-green-dim: #22C55E;
+            --signal-red: #FF1133;
+            --signal-red-dim: #EF4444;
+            --signal-yellow: #FACC15;
+            --signal-orange: #F97316;
+            --signal-blue: #3B82F6;
+            --signal-purple: #8B5CF6;
+            --signal-gold: #FFD700;
+            
+            --text-main: #E2E8F0;
+            --text-sub: #94A3B8;
+            --text-dim: #64748B;
+            
+            --border-color: rgba(148, 163, 184, 0.2);
+            --font-mono: 'JetBrains Mono', 'IBM Plex Sans', monospace;
+            --font-sans: system-ui, -apple-system, sans-serif;
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+        
+        body {
+            background-color: var(--bg-deep);
+            color: var(--text-main);
+            font-family: var(--font-sans);
+            height: 100vh;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* --- Layout --- */
+        .header {
+            height: 48px;
+            background: var(--bg-panel);
+            border-bottom: 1px solid var(--border-color);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 20px;
+            font-size: 14px;
+        }
+        .header-title { font-weight: 700; letter-spacing: 1px; }
+        .header-status { display: flex; gap: 20px; color: var(--text-sub); }
+        .status-tag { padding: 2px 8px; border-radius: 4px; background: rgba(255,255,255,0.05); }
+        .status-tag.danger { color: var(--signal-red); border: 1px solid var(--signal-red); animation: pulse-border 1s infinite; }
+
+        .main-container {
+            flex: 1;
+            display: flex;
+            padding: 16px;
+            gap: 16px;
+            height: calc(100vh - 48px);
+        }
+
+        .zone-a { flex: 6; display: flex; flex-direction: column; gap: 16px; }
+        .zone-b { flex: 4; display: flex; flex-direction: column; gap: 16px; background: var(--bg-panel); border: 1px solid var(--border-color); border-radius: 4px; padding: 16px; position: relative; }
+
+        /* --- Zone A Components --- */
+        /* KPI Blood Bar */
+        .kpi-blood-bar {
+            height: 72px;
+            background: var(--bg-panel);
+            border: 1px solid var(--border-color);
+            border-radius: 4px;
+            display: flex;
+            align-items: center;
+            padding: 0 20px;
+            position: relative;
+            overflow: hidden;
+        }
+        .kpi-label { font-size: 12px; color: var(--text-sub); width: 100px; }
+        .kpi-progress-track { flex: 1; height: 12px; background: #1f2937; border-radius: 2px; position: relative; margin: 0 20px; }
+        .kpi-progress-fill {
+            height: 100%;
+            background: var(--signal-green);
+            width: 80%; /* Dynamic */
+            border-radius: 2px;
+            transition: width 0.3s ease, background-color 0.3s ease;
+            position: relative;
+        }
+        .kpi-progress-fill::after {
+            content: '';
+            position: absolute;
+            right: 0;
+            top: -4px;
+            bottom: -4px;
+            width: 2px;
+            background: white;
+            box-shadow: 0 0 10px white;
+        }
+        .kpi-value {
+            font-family: var(--font-mono);
+            font-size: 24px;
+            font-weight: 700;
+            min-width: 100px;
+            text-align: right;
+            transition: color 0.3s;
+        }
+        .kpi-value.danger {
+            color: var(--signal-red);
+            font-size: 32px;
+            text-shadow: 0 0 10px var(--signal-red);
+            animation: shake 0.5s infinite;
+        }
+        
+        /* Markers on bar */
+        .marker-line { position: absolute; top: -5px; bottom: -5px; width: 1px; background: rgba(255,255,255,0.3); z-index: 2; }
+        .marker-80 { left: 80%; border-left: 1px dashed var(--signal-yellow); }
+        .marker-100 { left: 100%; border-left: 1px dashed var(--signal-red); }
+
+        /* Top 5 Bar Chart */
+        .chart-container {
+            flex: 1;
+            background: var(--bg-panel);
+            border: 1px solid var(--border-color);
+            border-radius: 4px;
+            padding: 16px;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+        }
+        .bar-row {
+            display: flex;
+            align-items: center;
+            margin-bottom: 12px;
+            height: 28px;
+            position: relative;
+            cursor: pointer;
+        }
+        .bar-label { width: 120px; font-size: 14px; color: white; }
+        .bar-track { flex: 1; height: 100%; background: rgba(255,255,255,0.05); position: relative; border-radius: 2px; overflow: hidden; }
+        .bar-plan { position: absolute; left: 0; top: 0; bottom: 0; background: #3D4A5C; z-index: 1; }
+        .bar-actual { position: absolute; left: 0; top: 0; bottom: 0; background: var(--signal-orange); z-index: 2; transition: width 0.5s ease; opacity: 0.9; }
+        .bar-actual.over-budget { background: var(--signal-blue); }
+        .bar-deviation { width: 100px; text-align: right; font-family: var(--font-mono); font-size: 14px; color: var(--signal-red); }
+        
+        /* Tooltip */
+        .tooltip {
+            position: absolute;
+            background: #1A2332;
+            border: 1px solid var(--signal-blue);
+            padding: 10px;
+            border-radius: 4px;
+            font-size: 12px;
+            z-index: 100;
+            display: none;
+            pointer-events: none;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.5);
+        }
+
+        /* Metric Cards */
+        .metrics-row {
+            height: 140px;
+            display: flex;
+            gap: 16px;
+        }
+        .metric-card {
+            flex: 1;
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: 4px;
+            padding: 16px;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+        .metric-title { font-size: 12px; color: var(--text-sub); text-transform: uppercase; }
+        .metric-value { font-size: 32px; font-family: var(--font-mono); font-weight: 600; color: var(--text-main); }
+        .metric-delta { font-size: 14px; font-family: var(--font-mono); }
+        .metric-status { font-size: 12px; margin-top: 8px; }
+
+        /* --- Zone B Components --- */
+        /* Sliders */
+        .sliders-area {
+            height: 220px;
+            overflow-y: auto;
+            padding-right: 8px;
+            margin-bottom: 10px;
+        }
+        .slider-group { margin-bottom: 16px; }
+        .slider-header { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 6px; color: var(--text-sub); }
+        .slider-val { font-family: var(--font-mono); color: white; font-weight: bold; }
+        
+        /* Custom Range Slider */
+        input[type=range] {
+            -webkit-appearance: none;
+            width: 100%;
+            background: transparent;
+        }
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%;
+            height: 8px;
+            cursor: pointer;
+            background: linear-gradient(to right, #374151, #4B5563);
+            border-radius: 4px;
+            border: 1px solid #4B5563;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            height: 24px;
+            width: 24px;
+            border-radius: 50%;
+            background: radial-gradient(circle at 30% 30%, #e2e8f0, #94a3b8);
+            cursor: pointer;
+            -webkit-appearance: none;
+            margin-top: -9px;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.5);
+            border: 1px solid #fff;
+            transition: transform 0.1s;
+        }
+        input[type=range]:active::-webkit-slider-thumb { transform: scaleY(0.92); }
+        
+        /* Specific Slider Styles via JS classes */
+        .slider-danger-track { background: linear-gradient(to right, #374151 25%, #F59E0B 33%, #FF1133 33%) !important; }
+        .slider-coupling-track { background: linear-gradient(to right, #475569 36%, #F97316 36%, #FF1133 72%) !important; }
+
+        .slider-markers {
+            position: relative;
+            height: 20px;
+            margin-top: -20px;
+            pointer-events: none;
+        }
+        .marker-text {
+            position: absolute;
+            font-size: 10px;
+            color: var(--signal-red);
+            transform: translateX(-50%);
+        }
+
+        /* Chart Area */
+        .chart-zone-b {
+            flex: 1;
+            background: #0B0E14;
+            border: 1px solid #475569;
+            position: relative;
+            overflow: hidden;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+        .grid-bg {
+            position: absolute;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background-image: 
+                linear-gradient(rgba(30, 41, 59, 0.3) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(30, 41, 59, 0.3) 1px, transparent 1px);
+            background-size: 30px 30px;
+            z-index: 0;
+        }
+        
+        svg.chart-svg {
+            width: 100%;
+            height: 100%;
+            z-index: 10;
+            position: relative;
+        }
+        
+        .axis-line { stroke: #475569; stroke-width: 1; }
+        .axis-text { fill: #94A3B8; font-size: 10px; font-family: var(--font-mono); }
+        
+        .line-plan {
+            fill: none;
+            stroke: white;
+            stroke-width: 2;
+            stroke-dasharray: 6,4;
+            opacity: 0.5;
+        }
+        .line-sim {
+            fill: none;
+            stroke: var(--signal-green);
+            stroke-width: 4;
+            filter: drop-shadow(0 0 8px rgba(0,255,136,0.5));
+            transition: d 0.1s linear, stroke 0.3s;
+        }
+        .line-preview {
+            fill: none;
+            stroke: var(--signal-purple);
+            stroke-width: 2;
+            stroke-dasharray: 4,4;
+            opacity: 0;
+            transition: opacity 0.3s;
+        }
+        
+        /* Black Hole Effect */
+        .black-hole {
+            position: absolute;
+            width: 20px;
+            height: 20px;
+            background: black;
+            border-radius: 50%;
+            box-shadow: 0 0 20px var(--signal-red);
+            z-index: 20;
+            display: none;
+            animation: breathe 1s infinite alternate;
+        }
+        .alert-box {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            background: rgba(127, 29, 29, 0.8);
+            border: 1px solid var(--signal-red);
+            color: var(--signal-red);
+            padding: 8px 12px;
+            font-weight: bold;
+            font-size: 14px;
+            display: none;
+            animation: blink 0.5s infinite;
+            z-index: 25;
+        }
+
+        /* Output Card */
+        .output-card {
+            position: absolute;
+            right: 10px;
+            top: 50%;
+            transform: translateY(-50%);
+            width: 220px;
+            background: rgba(17, 24, 39, 0.95);
+            border: 1px solid var(--border-color);
+            padding: 12px;
+            font-size: 12px;
+            z-index: 30;
+            backdrop-filter: blur(4px);
+        }
+        .output-row { display: flex; justify-content: space-between; margin-bottom: 6px; }
+        .output-val { font-family: var(--font-mono); color: white; }
+
+        /* Solution Cards */
+        .solutions-area {
+            height: 140px;
+            display: flex;
+            gap: 10px;
+        }
+        .solution-card {
+            flex: 1;
+            background: rgba(255,255,255,0.04);
+            border: 1px solid var(--border-color);
+            border-radius: 4px;
+            padding: 10px;
+            cursor: pointer;
+            transition: all 0.3s;
+            position: relative;
+        }
+        .solution-card:hover {
+            border-color: var(--signal-purple);
+            box-shadow: 0 0 10px rgba(139, 92, 246, 0.3);
+            background: rgba(139, 92, 246, 0.1);
+        }
+        .sol-title { font-size: 12px; color: var(--signal-purple); margin-bottom: 8px; font-weight: bold; }
+        .sol-desc { font-size: 11px; color: var(--text-sub); margin-bottom: 8px; line-height: 1.4; }
+        .sol-delta { font-family: var(--font-mono); font-size: 12px; color: var(--signal-green); }
+        .sol-score { position: absolute; bottom: 8px; right: 8px; font-size: 10px; color: var(--signal-gold); }
+
+        /* Buttons */
+        .btn-group {
+            position: absolute;
+            bottom: 16px;
+            right: 16px;
+            display: flex;
+            gap: 10px;
+            align-items: center;
+        }
+        .btn-reset {
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            color: white;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 18px;
+        }
+        .btn-reset:hover { border-color: white; }
+        
+        .btn-reverse {
+            background: linear-gradient(135deg, #FFD700, #F59E0B);
+            color: #78350f;
+            border: none;
+            padding: 8px 16px;
+            border-radius: 4px;
+            font-weight: bold;
+            cursor: pointer;
+            font-size: 12px;
+        }
+        .btn-snapshot {
+            background: var(--signal-blue);
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            font-weight: bold;
+            cursor: pointer;
+            font-size: 14px;
+        }
+
+        /* Modal */
+        .modal-overlay {
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0,0,0,0.7);
+            z-index: 100;
+            display: none;
+            align-items: center;
+            justify-content: center;
+        }
+        .modal-content {
+            background: var(--bg-panel);
+            border: 1px solid var(--signal-gold);
+            width: 500px;
+            padding: 24px;
+            border-radius: 4px;
+            box-shadow: 0 0 30px rgba(255, 215, 0, 0.2);
+        }
+        .modal-title { color: var(--signal-gold); font-size: 18px; margin-bottom: 16px; font-weight: bold; }
+        .modal-option {
+            background: rgba(255,255,255,0.05);
+            padding: 12px;
+            margin-bottom: 10px;
+            border-left: 3px solid var(--signal-gold);
+        }
+        .modal-close {
+            margin-top: 16px;
+            background: transparent;
+            border: 1px solid var(--text-sub);
+            color: var(--text-sub);
+            padding: 6px 12px;
+            cursor: pointer;
+            float: right;
+        }
+
+        /* Animations */
+        @keyframes pulse-border { 0% { opacity: 1; } 50% { opacity: 0.5; } 100% { opacity: 1; } }
+        @keyframes shake { 0% { transform: translateX(0); } 25% { transform: translateX(-2px); } 75% { transform: translateX(2px); } 100% { transform: translateX(0); } }
+        @keyframes breathe { from { transform: scale(1); box-shadow: 0 0 20px var(--signal-red); } to { transform: scale(1.2); box-shadow: 0 0 40px var(--signal-red); } }
+        @keyframes blink { 0% { opacity: 1; } 50% { opacity: 0.3; } 100% { opacity: 1; } }
+
+    </state>
+</head>
+<body>
+
+    <!-- Header -->
+    <div class="header">
+        <div class="header-title">PROJECT RISK COCKPIT <span style="font-weight:400; color:var(--text-sub)">// COSCO SHIPPING TECH</span></div>
+        <div class="header-status">
+            <span class="status-tag" id="phase-tag">Phase: Execution</span>
+            <span class="status-tag" id="warning-tag">Level: Normal</span>
+            <span id="clock">12:00:00</span>
+        </div>
+    </div>
+
+    <div class="main-container">
+        <!-- ZONE A: Diagnosis -->
+        <div class="zone-a">
+            <!-- KPI Blood Bar -->
+            <div class="kpi-blood-bar">
+                <div class="kpi-label">Cost Safety Margin</div>
+                <div class="kpi-progress-track">
+                    <div class="marker-line marker-80"></div>
+                    <div class="marker-line marker-100"></div>
+                    <div class="kpi-progress-fill" id="kpi-fill"></div>
+                </div>
+                <div class="kpi-value" id="kpi-value">16.7%</div>
+            </div>
+
+            <!-- Top 5 Bar Chart -->
+            <div class="chart-container">
+                <div style="font-size:12px; color:var(--text-sub); margin-bottom:10px;">TOP 5 COST DEVIATIONS (Real-time)</div>
+                <div id="bar-chart-rows">
+                    <!-- Generated by JS -->
+                </div>
+            </div>
+
+            <!-- Metric Cards -->
+            <div class="metrics-row">
+                <div class="metric-card">
+                    <div class="metric-title">Predicted Total Cost</div>
+                    <div class="metric-value" id="met-cost">¥500.0W</div>
+                    <div class="metric-delta" id="delta-cost" style="color:var(--text-sub)">Base: ¥500.0W</div>
+                </div>
+                <div class="metric-card">
+                    <div class="metric-title">Predicted Profit</div>
+                    <div class="metric-value" id="met-profit">¥100.0W</div>
+                    <div class="metric-delta" id="delta-profit" style="color:var(--signal-green)">Base: ¥100.0W</div>
+                    <div class="metric-status" id="status-profit">🟢 Healthy</div>
+                </div>
+                <div class="metric-card">
+                    <div class="metric-title">Delivery Delay</div>
+                    <div class="metric-value" id="met-delay">0 Days</div>
+                    <div class="metric-delta" id="delta-delay" style="color:var(--text-sub)">Buffer: 10 Days</div>
+                    <div class="metric-status" id="status-delay">🟢 On Track</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ZONE B: Surgery -->
+        <div class="zone-b">
+            <!-- Sliders -->
+            <div class="sliders-area">
+                <!-- Slider A: Delay -->
+                <div class="slider-group">
+                    <div class="slider-header">
+                        <span>A. Project Delay (Days)</span>
+                        <span class="slider-val" id="val-delay">0</span>
+                    </div>
+                    <input type="range" min="0" max="60" value="0" id="slider-delay">
+                    <div class="slider-markers">
+                        <div class="marker-text" style="left: 25%">⚠ 15d</div>
+                        <div class="marker-text" style="left: 33%; color:black; text-shadow:0 0 2px white">☠ 20d</div>
+                    </div>
+                </div>
+
+                <!-- Slider B: Outsourcing -->
+                <div class="slider-group">
+                    <div class="slider-header">
+                        <span>B. Outsourcing Rate Change (%)</span>
+                        <span class="slider-val" id="val-outsource">0%</span>
+                    </div>
+                    <input type="range" min="-20" max="50" value="0" id="slider-outsource">
+                </div>
+
+                <!-- Slider C: Changes -->
+                <div class="slider-group">
+                    <div class="slider-header">
+                        <span>C. Requirement Changes (Points)</span>
+                        <span class="slider-val" id="val-changes">0</span>
+                    </div>
+                    <input type="range" min="0" max="50" value="0" id="slider-changes">
+                    <div class="slider-markers">
+                        <div class="marker-text" style="left: 36%">⚠ Coupling Threshold (18pts)</div>
+                    </div>
+                </div>
+                
+                <!-- Advanced Sliders (Simplified for Demo) -->
+                <div class="slider-group" style="opacity:0.7">
+                    <div class="slider-header"><span>D. Attrition / E. Labor / F. Rework</span><span class="slider-val">Normal</span></div>
+                    <div style="height:4px; background:#333; width:100%; border-radius:2px;"></div>
+                </div>
+            </div>
+
+            <!-- Chart -->
+            <div class="chart-zone-b" id="chart-container">
+                <div class="grid-bg"></div>
+                <div class="alert-box" id="alert-box">⚠️ LIMIT ALERT: HARD LOSS ZONE</div>
+                <div class="black-hole" id="black-hole"></div>
+                
+                <svg class="chart-svg" viewBox="0 0 400 200" preserveAspectRatio="none">
+                    <!-- Axes -->
+                    <line x1="20" y1="180" x2="380" y2="180" class="axis-line" /> <!-- X Axis -->
+                    <line x1="20" y1="180" x2="20" y2="20" class="axis-line" /> <!-- Y Axis -->
+                    <line x1="20" y1="100" x2="380" y2="100" stroke="#475569" stroke-width="1" stroke-dasharray="4,4" opacity="0.5"/> <!-- Zero Line -->
+                    
+                    <!-- Lines -->
+                    <path id="line-plan" d="M20,180 L380,20" class="line-plan" />
+                    <path id="line-sim" d="M20,180 L380,20" class="line-sim" />
+                    <path id="line-preview" d="M20,180 L380,20" class="line-preview" />
+                    
+                    <!-- Text Labels -->
+                    <text x="10" y="105" class="axis-text">¥0</text>
+                    <text x="10" y="25" class="axis-text">Profit</text>
+                    <text x="360" y="195" class="axis-text">Time</text>
+                </svg>
+
+                <!-- Output Card -->
+                <div class="output-card">
+                    <div style="color:var(--text-sub); margin-bottom:8px; border-bottom:1px solid #333; padding-bottom:4px;">Simulation Result</div>
+                    <div class="output-row"><span>Profit:</span><span class="output-val" id="out-profit">¥100W</span></div>
+                    <div class="output-row"><span>Safety Margin:</span><span class="output-val" id="out-margin">16.7%</span></div>
+                    <div class="output-row"><span>Penalty:</span><span class="output-val" id="out-penalty">¥0</span></div>
+                    <div class="output-row"><span>Trend:</span><span class="output-val" style="color:var(--signal-green)" id="out-trend">Stable</span></div>
+                </div>
+            </div>
+
+            <!-- Solutions -->
+            <div class="solutions-area">
+                <div class="solution-card" id="sol-a" onmouseenter="previewSolution('A')" onmouseleave="resetPreview()">
+                    <div class="sol-title">💊 Plan A: Scope Cut</div>
+                    <div class="sol-desc">Cut 8 non-core req points. Defer to v2.0.</div>
+                    <div class="sol-delta">Profit: +¥35.6W <br> Delay: -7.3 Days</div>
+                    <div class="sol-score">⭐⭐⭐☆☆ AI Pick</div>
+                </div>
+                <div class="solution-card" id="sol-b" onmouseenter="previewSolution('B')" onmouseleave="resetPreview()">
+                    <div class="sol-title">💰 Plan B: Budget Add</div>
+                    <div class="sol-desc">Request +¥66.7W contract amendment.</div>
+                    <div class="sol-delta">Profit: +¥66.7W <br> Delay: 0 Days</div>
+                    <div class="sol-score">⭐⭐⭐⭐☆ Backup</div>
+                </div>
+                <div class="solution-card" id="sol-c" onmouseenter="previewSolution('C')" onmouseleave="resetPreview()">
+                    <div class="sol-title">👥 Plan C: Resource Swap</div>
+                    <div class="sol-desc">Pull 2 seniors from other projects.</div>
+                    <div class="sol-delta">Profit: +¥24.7W <br> Delay: -20.8 Days</div>
+                    <div class="sol-score">⭐⭐⭐☆☆ Backup</div>
+                </div>
+            </div>
+
+            <!-- Buttons -->
+            <div class="btn-group">
+                <button class="btn-reset" onclick="resetBaseline()" title="Reset Baseline (Esc)">↺</button>
+                <button class="btn-reverse" onclick="toggleModal()">🔁 Reverse Push</button>
+                <button class="btn-snapshot" onclick="takeSnapshot()">📄 Snapshot Report</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal -->
+    <div class="modal-overlay" id="modal">
+        <div class="modal-content">
+            <div class="modal-title">🔁 Reverse Deduction: Maintain Baseline Profit</div>
+            <p style="color:var(--text-sub); margin-bottom:16px; font-size:12px;">Based on current simulation: Delay 20d, Changes 21pts. Profit dropped 66%.</p>
+            
+            <div class="modal-option">
+                <strong style="color:white">Option A: Suppress Outsourcing Rate</strong>
+                <div style="font-size:12px; color:var(--text-sub); margin-top:4px;">Current: +2% → Target: -5%. Requires supplier negotiation.</div>
+            </div>
+            <div class="modal-option">
+                <strong style="color:white">Option B: Limit Requirement Changes</strong>
+                <div style="font-size:12px; color:var(--text-sub); margin-top:4px;">Current: 21 pts → Target: ≤12 pts. Requires client scope reduction.</div>
+            </div>
+            <div class="modal-option">
+                <strong style="color:white">Option C: Contract Amendment</strong>
+                <div style="font-size:12px; color:var(--text-sub); margin-top:4px;">Request additional ¥210W budget to cover risks.</div>
+            </div>
+
+            <button class="modal-close" onclick="toggleModal()">Close</button>
+        </div>
+    </div>
+
+    <!-- Tooltip Element -->
+    <div class="tooltip" id="tooltip"></div>
+
+    <script>
+        // --- Constants & State ---
+        const BASE_CONTRACT = 600; // 600 Wan
+        const BASE_COST = 500;     // 500 Wan
+        const BASE_PROFIT = 100;   // 100 Wan
+        const BUFFER_DAYS = 10;
+        const PENALTY_PER_DAY = 0.5; // 0.5 Wan
+
+        let state = {
+            delay: 0,
+            outsourceRate: 0, // %
+            changes: 0,       // points
+            profit: BASE_PROFIT,
+            cost: BASE_COST,
+            margin: 16.7
+        };
+
+        // --- DOM Elements ---
+        const els = {
+            sliderDelay: document.getElementById('slider-delay'),
+            sliderOutsource: document.getElementById('slider-outsource'),
+            sliderChanges: document.getElementById('slider-changes'),
+            valDelay: document.getElementById('val-delay'),
+            valOutsource: document.getElementById('val-outsource'),
+            valChanges: document.getElementById('val-changes'),
+            kpiFill: document.getElementById('kpi-fill'),
+            kpiValue: document.getElementById('kpi-value'),
+            metCost: document.getElementById('met-cost'),
+            metProfit: document.getElementById('met-profit'),
+            metDelay: document.getElementById('met-delay'),
+            deltaCost: document.getElementById('delta-cost'),
+            deltaProfit: document.getElementById('delta-profit'),
+            deltaDelay: document.getElementById('delta-delay'),
+            statusProfit: document.getElementById('status-profit'),
+            statusDelay: document.getElementById('status-delay'),
+            lineSim: document.getElementById('line-sim'),
+            linePreview: document.getElementById('line-preview'),
+            alertBox: document.getElementById('alert-box'),
+            blackHole: document.getElementById('black-hole'),
+            outProfit: document.getElementById('out-profit'),
+            outMargin: document.getElementById('out-margin'),
+            outPenalty: document.getElementById('out-penalty'),
+            warningTag: document.getElementById('warning-tag'),
+            barChartRows: document.getElementById('bar-chart-rows'),
+            tooltip: document.getElementById('tooltip')
+        };
+
+        // --- Initialization ---
+        function init() {
+            renderBarChart();
+            updateClock();
+            setInterval(updateClock, 1000);
+            
+            // Event Listeners
+            els.sliderDelay.addEventListener('input', (e) => updateState('delay', parseInt(e.target.value)));
+            els.sliderOutsource.addEventListener('input', (e) => updateState('outsourceRate', parseInt(e.target.value)));
+            els.sliderChanges.addEventListener('input', (e) => updateState('changes', parseInt(e.target.value)));
+            
+            // Keyboard Shortcut
+            document.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape') resetBaseline();
+            });
+
+            // Initial Calculation
+            calculate();
+        }
+
+        // --- Core Logic ---
+        function updateState(key, value) {
+            state[key] = value;
+            calculate();
+        }
+
+        function calculate() {
+            // 1. Calculate Delta Costs
+            // Simplified Formula from Prompt
+            const laborBase = 300;
+            const overheadBase = 50;
+            const outsourceBase = 100;
+            
+            // Delay Cost
+            let costDelay = (laborBase / 150) * state.delay * 0.7 + (overheadBase / 150) * state.delay;
+            let penalty = 0;
+            if (state.delay > BUFFER_DAYS) {
+                penalty = (state.delay - BUFFER_DAYS) * PENALTY_PER_DAY;
+            }
+            costDelay += penalty;
+
+            // Outsource Cost
+            const costOutsource = outsourceBase * (state.outsourceRate / 100);
+
+            // Change Request Cost
+            // Coupling effect: if changes > 18, multiplier increases
+            let changeMultiplier = 1.2;
+            if (state.changes >= 18) changeMultiplier = 1.8;
+            if (state.changes >= 36) changeMultiplier = 2.4;
+            
+            const costChange = state.changes * 40 * (laborBase/150/8) * changeMultiplier; // Simplified hourly rate deriv
+
+            const totalDelta = costDelay + costOutsource + costChange;
+            
+            // 2. Update State
+            state.cost = BASE_COST + totalDelta;
+            state.profit = BASE_CONTRACT - state.cost;
+            state.margin = (state.profit / BASE_CONTRACT) * 100;
+
+            // 3. Render UI
+            renderKPI();
+            renderMetrics();
+            renderChart();
+            renderEffects();
+        }
+
+        // --- Rendering ---
+        function renderKPI() {
+            // Update Bar Width (Clamped 0-100 for visual, but real value can be negative)
+            let visualMargin = Math.max(0, Math.min(100, state.margin));
+            els.kpiFill.style.width = `${visualMargin}%`;
+            els.kpiValue.innerText = `${state.margin.toFixed(1)}%`;
+
+            // Color Logic
+            els.kpiFill.style.backgroundColor = 'var(--signal-green)';
+            els.kpiValue.classList.remove('danger');
+            els.warningTag.className = 'status-tag';
+            els.warningTag.innerText = 'Level: Normal';
+            els.warningTag.style.color = 'var(--signal-green)';
+
+            if (state.margin < 80) {
+                els.kpiFill.style.backgroundColor = 'var(--signal-green)';
+            } else if (state.margin < 95) {
+                els.kpiFill.style.backgroundColor = 'var(--signal-yellow)';
+                els.warningTag.className = 'status-tag';
+                els.warningTag.innerText = 'Level: Warning';
+                els.warningTag.style.color = 'var(--signal-yellow)';
+            } else {
+                els.kpiFill.style.backgroundColor = 'var(--signal-red)';
+                els.kpiValue.classList.add('danger');
+                els.warningTag.className = 'status-tag danger';
+                els.warningTag.innerText = 'Level: CRITICAL';
+            }
+        }
+
+        function renderMetrics() {
+            // Animate Numbers (Simple implementation)
+            els.metCost.innerText = `¥${state.cost.toFixed(1)}W`;
+            els.metProfit.innerText = `¥${state.profit.toFixed(1)}W`;
+            els.metDelay.innerText = `+${state.delay} Days`;
+
+            // Deltas
+            const deltaC = state.cost - BASE_COST;
+            const deltaP = state.profit - BASE_PROFIT;
+            
+            els.deltaCost.innerText = `Change: ${deltaC > 0 ? '+' : ''}¥${deltaC.toFixed(1)}W`;
+            els.deltaCost.style.color = deltaC > 0 ? 'var(--signal-red)' : 'var(--signal-green)';
+
+            els.deltaProfit.innerText = `Change: ${deltaP > 0 ? '+' : ''}¥${deltaP.toFixed(1)}W`;
+            els.deltaProfit.style.color = deltaP < 0 ? 'var(--signal-red)' : 'var(--signal-green)';
+
+            // Status Text
+            els.statusProfit.innerText = state.profit < 0 ? '🔴 Loss' : (state.profit < 50 ? '🟡 Warning' : '🟢 Healthy');
+            els.statusProfit.style.color = state.profit < 0 ? 'var(--signal-red)' : (state.profit < 50 ? 'var(--signal-yellow)' : 'var(--signal-green)');
+        }
+
+        function renderChart() {
+            // SVG Coordinate Mapping
+            // X: 0-180 days (Plan 150 + Buffer). Map 0->20px, 180->380px
+            // Y: -100W to +150W. Map -100->180px, 150->20px
+            
+            const mapX = (day) => 20 + (day / 180) * 360;
+            const mapY = (profit) => 180 - ((profit + 100) / 250) * 160;
+
+            // Plan Line (Static): (0,0) to (150, 100)
+            // Note: In our coord system, Start is (0 days, 0 profit accumulated? No, prompt says Cumulative Profit)
+            // Let's assume linear growth for Plan.
+            const planPath = `M${mapX(0)},${mapY(0)} L${mapX(150)},${mapY(100)}`;
+            document.getElementById('line-plan').setAttribute('d', planPath);
+
+            // Simulation Line: 
+            // Starts at (0,0). 
+            // At month 3 (45 days), impact starts? Let's simplify: Linear deviation based on total Delta.
+            // End point is (150 + delay, Final Profit)
+            
+            const endDay = 150 + state.delay;
+            const endProfit = state.profit;
+            
+            // Create a curve that sags if profit is low
+            const midDay = endDay / 2;
+            const midProfit = endProfit * 0.4; // Assume slower ramp up if risky
+
+            const simPath = `M${mapX(0)},${mapY(0)} Q${mapX(midDay)},${mapY(midProfit)} ${mapX(endDay)},${mapY(endProfit)}`;
+            els.lineSim.setAttribute('d', simPath);
+
+            // Color Segments (Simplified: Whole line color based on end state for demo performance)
+            if (state.profit < 0) {
+                els.lineSim.style.stroke = 'var(--signal-red)';
+                els.lineSim.style.filter = 'drop-shadow(0 0 12px rgba(255,17,51,0.8))';
+                els.lineSim.style.strokeWidth = '6';
+            } else if (state.profit < BASE_PROFIT) {
+                els.lineSim.style.stroke = 'var(--signal-yellow)';
+                els.lineSim.style.filter = 'none';
+                els.lineSim.style.strokeWidth = '4';
+            } else {
+                els.lineSim.style.stroke = 'var(--signal-green)';
+                els.lineSim.style.filter = 'drop-shadow(0 0 8px rgba(0,255,136,0.7))';
+                els.lineSim.style.strokeWidth = '4';
+            }
+
+            // Update Output Card
+            els.outProfit.innerText = `¥${state.profit.toFixed(1)}W`;
+            els.outMargin.innerText = `${state.margin.toFixed(1)}%`;
+            els.outPenalty.innerText = `¥${(state.delay > BUFFER_DAYS ? (state.delay-BUFFER_DAYS)*PENALTY_PER_DAY : 0).toFixed(1)}W`;
+        }
+
+        function renderEffects() {
+            // Black Hole & Alert
+            if (state.profit <= 0) {
+                els.alertBox.style.display = 'block';
+                els.blackHole.style.display = 'block';
+                
+                // Position black hole at the end of the line
+                const mapX = (day) => 20 + (day / 180) * 360;
+                const mapY = (profit) => 180 - ((profit + 100) / 250) * 160;
+                const endDay = 150 + state.delay;
+                
+                // Convert SVG coords to % for absolute positioning inside container
+                // SVG viewBox is 400x200. 
+                const xPx = mapX(endDay);
+                const yPx = mapY(state.profit); // Should be near 180 (bottom)
+                
+                els.blackHole.style.left = `${(xPx / 400) * 100}%`;
+                els.blackHole.style.top = `${(yPx / 200) * 100}%`;
+                
+                // Shake effect on chart container could be added here
+            } else {
+                els.alertBox.style.display = 'none';
+                els.blackHole.style.display = 'none';
+            }
+        }
+
+        function renderBarChart() {
+            // Static Data for Demo, but widths could be dynamic
+            const data = [
+                { name: 'Req Phase · Pkg A', plan: 60, actual: 85, dev: '+¥25W' },
+                { name: 'Dev Phase · Pkg B', plan: 40, actual: 45, dev: '+¥5W' },
+                { name: 'Test Phase · Pkg C', plan: 30, actual: 20, dev: '-¥10W' },
+                { name: 'Deploy · Pkg D', plan: 20, actual: 20, dev: '¥0' },
+                { name: 'PM Overhead', plan: 10, actual: 15, dev: '+¥5W' }
+            ];
+
+            let html = '';
+            data.forEach((item, index) => {
+                const isOver = item.actual > item.plan;
+                const colorClass = isOver ? 'over-budget' : '';
+                const actualWidth = (item.actual / 100) * 100; // Simplified scale
+                
+                html += `
+                <div class="bar-row" onmousemove="showTooltip(event, '${item.name}', '${item.plan}', '${item.actual}', '${item.dev}')" onmouseleave="hideTooltip()">
+                    <div class="bar-label">${item.name}</div>
+                    <div class="bar-track">
+                        <div class="bar-plan" style="width: ${item.plan}%"></div>
+                        <div class="bar-actual ${colorClass}" style="width: ${actualWidth}%"></div>
+                    </div>
+                    <div class="bar-deviation" style="color: ${isOver ? 'var(--signal-red)' : 'var(--signal-green)'}">${item.dev}</div>
+                </div>`;
+            });
+            els.barChartRows.innerHTML = html;
+        }
+
+        // --- Interactions ---
+
+        function showTooltip(e, name, plan, actual, dev) {
+            els.tooltip.style.display = 'block';
+            els.tooltip.style.left = e.pageX + 10 + 'px';
+            els.tooltip.style.top = e.pageY + 10 + 'px';
+            els.tooltip.innerHTML = `
+                <div style="font-weight:bold; margin-bottom:4px">📍 ${name}</div>
+                <div>Plan: ¥${plan}W</div>
+                <div>Actual: ¥${actual}W</div>
+                <div style="color:${dev.includes('+')?'var(--signal-red)':'var(--signal-green)'}">Dev: ${dev}</div>
+                <div style="margin-top:4px; color:var(--signal-yellow)">⚠ CPI Trend: 0.85</div>
+            `;
+        }
+
+        function hideTooltip() {
+            els.tooltip.style.display = 'none';
+        }
+
+        function previewSolution(type) {
+            els.linePreview.style.opacity = 1;
+            
+            // Mock Preview Paths
+            const mapX = (day) => 20 + (day / 180) * 360;
+            const mapY = (profit) => 180 - ((profit + 100) / 250) * 160;
+            
+            let path = '';
+            if (type === 'A') {
+                // Better profit, less delay
+                path = `M${mapX(0)},${mapY(0)} Q${mapX(80)},${mapY(60)} ${mapX(163)},${mapY(135)}`;
+            } else if (type === 'B') {
+                // High profit, same delay
+                path = `M${mapX(0)},${mapY(0)} Q${mapX(80)},${mapY(80)} ${mapX(170)},${mapY(200)}`; // Super high profit
+            } else {
+                // Less delay, medium profit
+                path = `M${mapX(0)},${mapY(0)} Q${mapX(70)},${mapY(50)} ${mapX(150)},${mapY(110)}`;
+            }
+            els.linePreview.setAttribute('d', path);
+        }
+
+        function resetPreview() {
+            els.linePreview.style.opacity = 0;
+        }
+
+        function resetBaseline() {
+            state.delay = 0;
+            state.outsourceRate = 0;
+            state.changes = 0;
+            
+            els.sliderDelay.value = 0;
+            els.sliderOutsource.value = 0;
+            els.sliderChanges.value = 0;
+            
+            calculate();
+            
+            // Visual Feedback Toast
+            const toast = document.createElement('div');
+            toast.innerText = 'Reset to Baseline';
+            toast.style.position = 'fixed';
+            toast.style.bottom = '20px';
+            toast.style.left = '50%';
+            toast.style.transform = 'translateX(-50%)';
+            toast.style.background = 'var(--signal-blue)';
+            toast.style.color = 'white';
+            toast.style.padding = '8px 16px';
+            toast.style.borderRadius = '4px';
+            toast.style.zIndex = 200;
+            document.body.appendChild(toast);
+            setTimeout(() => toast.remove(), 1500);
+        }
+
+        function toggleModal() {
+            const modal = document.getElementById('modal');
+            modal.style.display = modal.style.display === 'flex' ? 'none' : 'flex';
+        }
+
+        function takeSnapshot() {
+            const btn = document.querySelector('.btn-snapshot');
+            const originalText = btn.innerText;
+            btn.innerText = 'Generating...';
+            setTimeout(() => {
+                btn.innerText = '✓ Downloaded';
+                btn.style.background = 'var(--signal-green)';
+                setTimeout(() => {
+                    btn.innerText = originalText;
+                    btn.style.background = 'var(--signal-blue)';
+                }, 2000);
+            }, 1000);
+        }
+
+        function updateClock() {
+            const now = new Date();
+            document.getElementById('clock').innerText = now.toLocaleTimeString('en-GB');
+        }
+
+        // Start
+        init();
+
+    </script>
+</body>
+</html>
